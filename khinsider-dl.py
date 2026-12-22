@@ -30,7 +30,15 @@ parser.add_argument("-f", "--format",
 
 args = parser.parse_args()
 
+FALLBACK_ORDER = ["flac", "mp3", "ogg"]
 
+def pick_format(links: dict[str, str]) -> str | None:
+    # preferred format first, then the fallback chain without duplicates
+    order = [args.format] + [f for f in FALLBACK_ORDER if f != args.format]
+    for fmt in order:
+        if links.get(fmt):
+            return fmt
+    return None
 
 def get_page_text(url: str):
     scraper = cloudscraper.create_scraper()
@@ -183,20 +191,14 @@ class DownloadItem:
                 result = parse_page(page_text)
                 if(result is not None):
                     for songs in result:
-                        for i,v in songs.download_links.items():
-                            # TODO
-                            # Check which formats there are avaliable and what the user preference is
-                            # If the user's preferred format is not there, warn and give the next best format?
-                            #if(args.format == "mp3"):
-                            #   search through dict for format = format arg?
-                            if(v != ''):
-                                r = requests.get(v)
-                                assert((r.status_code == 200))
-                                # Source - https://stackoverflow.com/a/74423751
-                                # Posted by J_H, modified by community. See post 'Timeline' for change history
-                                # Retrieved 2026-12-22, License - CC BY-SA 4.0
-                                with open(songs.title+"."+i, "wb") as fout:
-                                    fout.write(r.content)
+                        fmt = pick_format(songs.download_links)
+                        if fmt is None:
+                            print(f"No downloadable format found for {songs.title}")
+                            continue
+                        r = requests.get(songs.download_links[fmt])
+                        assert(r.status_code == 200)
+                        with open(songs.title + "." + fmt, "wb") as fout:
+                            fout.write(r.content)
                                 
 
 
@@ -239,7 +241,7 @@ async def main():
     dlman.add_url(args.url)
     await dlman.start_download_all_files()
     print("!!FINISHED!!")
-    breakpoint()
+    #breakpoint()
     
     
     
