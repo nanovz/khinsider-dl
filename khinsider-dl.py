@@ -2,9 +2,12 @@ import argparse
 import pathlib
 #from urllib.parse import urlparse, unquote
 #import urllib
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 import cloudscraper
 from dataclasses import dataclass
+import asyncio
+from collections.abc import Iterable
+import requests
 
 from kh_enums import *
 
@@ -21,35 +24,103 @@ def get_page_text(url: str):
 
 @dataclass
 class Song:
-    title: str
-    type: str
-    developer: str
-    year: int
-    platform: str
-    track_number: int = 0
-    download_links = {
-            'mp3': None,
-            'ogg': None,
-            'flac': None
-    }
+    def __init__(
+        self,
+        title: str,
+        type: str | None = None,
+        developer: str | None = None,
+        year: int | None = None,
+        platform: str | None = None,
+        album: str | None = None,
+        track_number: int | None = None,
+    ) -> None:
+        self.title = title
+        self.type = type
+        self.developer = developer
+        self.year = year
+        self.platform = platform
+        self.album = album
+        self.track_number = track_number
+        self.download_links: dict[str, str] = {
+            'mp3': "",
+            'ogg': "",
+            'flac': "",
+        }
 
-# big parsing function
-def parse_page(text: str) -> list[Song]:
+def extract_hrefs(tags: Iterable[Tag]) -> list[str]:
+    hrefs: list[str] = []
+    for tag in tags:
+        if tag.name == "a":
+            anchor = tag
+        else:
+            anchor = tag.find("a") or tag.find_parent("a")
+        if not isinstance(anchor, Tag):
+            continue
+        href = anchor.get("href")
+        if isinstance(href, str):
+            hrefs.append(href)
+    return hrefs
+
+def get_song_from_song_page(text: str) -> Song | None:
     soup = BeautifulSoup(text, "html.parser")
-    is_song = bool(soup.find('p', id='song-format'))
-    is_album = bool(soup.find('table', id='songlist'))
-
+    # TODO is there a better way to do this?
+    is_song = bool(soup.find('h2', class_='song-mobile-title'))
+    
     # we return a list of songs. this is so we can handle
     # albums and single songs just fine, since a song is 
     # simply a list of len 1.
     if(is_song):
-        
-        
+        song_format_tags = soup.find_all('p', class_='song-format')
+        links = extract_hrefs(song_format_tags)
+        # TODO: build the Song from title + links, then:
+        song = Song(
+            #title = soup.find('h2', class_='song-mobile-title').text,
+            title = "song name here",
+            type = None,
+            album = None, #TODO scraping this is annoying since nothing directly tagged
+            platform = None,
+            track_number = None,
+            developer = None,
+            year = None
+        )
+        # see what file formats we have links for
+        for i in links:
+            if (".mp3" == pathlib.Path(i).suffix):
+                song.download_links['mp3'] = i
+            if (".ogg" == pathlib.Path(i).suffix):
+                song.download_links['ogg'] = i
+            if (".flac" == pathlib.Path(i).suffix):
+                song.download_links['flac'] = i
+        return song
+    else:
+        #TODO better error type here?
+        RuntimeWarning("get song called for non-song html?")
+        return None
+
+# TODO making this one big function was horrible
+# because albums need to parse pages at some point
+def parse_page(text: str) -> list[Song] | None:
+    soup = BeautifulSoup(text, "html.parser")
+    # TODO is there a better way to do this?
+    is_song = bool(soup.find('h2', class_='song-mobile-title'))
+    is_album = bool(soup.find('table', id='songlist'))
+    # we return a list of songs. this is so we can handle
+    # albums and single songs just fine, since a song is 
+    # simply a list of len 1.
+    if(is_song):
+        song = get_song_from_song_page(text)
+        # TODO we did a hack where list can have None
+        # which seems weird...
+        if(song is not None):
+            return [song]
     elif(is_album):
-        pass
+        raise NotImplemented("Album page parsing is not implemented yet")
     else:
         raise RuntimeError("Was not able to determine if html was a song or album page")
+    
 
+#TODO like yt-dlp's download class we should probably 
+# have progress hooking.... ugh
 @dataclass
 class DownloadItem:
     status: KhDownloadItemStatus
@@ -58,16 +129,31 @@ class DownloadItem:
 
     async def start_download(self):
         self.status = KhDownloadItemStatus.FETCHING
+        if(self.page_url):
+            page_text = get_page_text(self.page_url)
+            if(page_text is not None):
+                result = parse_page(page_text)
+                if(result is not None):
+                    for n in result:
+                        for i,v in n.download_links.items():
+                            if(v != ''):
+                                r = requests.get(v)
+                                assert((r.status_code == 200))
+                                data = r.content
+                                print("AUDIO:", data)
+                                NotImplementedError("Downloading the links not included")
 
-        parse_page(self.page_url)
 
     async def stop_download(self):
         pass
 
 @dataclass
 class DownloadManager:
+    #TODO this should be private?
+    __dlitems_list: list[DownloadItem]
+
     def __init__(self):
-        self.__dlitems_list: list[DownloadItem]
+        self.__dlitems_list = []
 
     def add_url(self, url: str):
         #text = get_page_text(url)
@@ -78,9 +164,13 @@ class DownloadManager:
             output_dir = pathlib.PurePath("./")
             )
         self.__dlitems_list.append(dlitem)
-            
 
-    def download_files(self):
+    async def start_download_all_files(self):
+        # TODO horrible error check for dlitems list, bad
+        if(self.__dlitems_list):
+            assert("Dlitems list is invalid")
+        for i in self.__dlitems_list:
+            await i.start_download()
         pass
 
 
@@ -93,17 +183,22 @@ parser = argparse.ArgumentParser(
 
 args = parser.parse_args()
 
-def main():
+async def main():
     print(f"KHInsider-dl Version {VERSION}")
 
     #text = load_page_text("https://downloads.khinsider.com/")
     dlman = DownloadManager()
-    dlman.add_url("https://downloads.khinsider.com/")
+    #test_url = "https://downloads.khinsider.com/game-soundtracks/album/minecraft"
+    test_url = "https://downloads.khinsider.com/game-soundtracks/album/minecraft/1-16.%2520Thirteen.mp3"
+    dlman.add_url(test_url)
+    await dlman.start_download_all_files()
+    breakpoint()
+    
     
     
 
 if __name__ == '__main__':
-    main()
+    asyncio.run(main())
 
 
 
