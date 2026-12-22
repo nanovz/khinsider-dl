@@ -1,111 +1,95 @@
 import argparse
 import pathlib
-from urllib.parse import urlparse, unquote
+#from urllib.parse import urlparse, unquote
+#import urllib
 from bs4 import BeautifulSoup
-import requests
 import cloudscraper
+from dataclasses import dataclass
 
 from kh_enums import *
 
-VERSION = 0.1
+VERSION = 0.2
 
-
-
-def load_page_text(url):
+def get_page_text(url: str):
     scraper = cloudscraper.create_scraper()
     request = scraper.get(url)
     # TODO this is horrible error checking
     if(request):
         return request.text
     scraper.close()
-    
-
-def is_song_page(text):
-    soup = BeautifulSoup(text, "html.parser")
-    song_format_paragraph = soup.find('p', id='song-format')
-    if song_format_paragraph:
-        return True
-    else:
-        return False
-
-def is_album_page(text):
-    soup = BeautifulSoup(text, "html.parser")
-    songlist_table = soup.find('table', id='songlist')
-    if songlist_table:
-        return True
-    else:
-        return False
 
 
+@dataclass
 class Song:
-    def __init__(self, title, type, developer, year, platform, track_number):
-        # song metadata data
-        self.title = title
-        self.type = type # single, soundtrack, etc
-        self.developer = developer
-        self.year = year
-        self.platform = platform # game console
-        self.track_number = track_number
-        self.download_links = {
+    title: str
+    type: str
+    developer: str
+    year: int
+    platform: str
+    track_number: int = 0
+    download_links = {
             'mp3': None,
             'ogg': None,
             'flac': None
-        }
+    }
 
+# big parsing function
+def parse_page(text: str) -> list[Song]:
+    soup = BeautifulSoup(text, "html.parser")
+    is_song = bool(soup.find('p', id='song-format'))
+    is_album = bool(soup.find('table', id='songlist'))
+
+    # we return a list of songs. this is so we can handle
+    # albums and single songs just fine, since a song is 
+    # simply a list of len 1.
+    if(is_song):
+        
+        
+    elif(is_album):
+        pass
+    else:
+        raise RuntimeError("Was not able to determine if html was a song or album page")
+
+@dataclass
 class DownloadItem:
-    def __init__(self):
-        self.status = None
-        self.__page_url = None
+    status: KhDownloadItemStatus
+    page_url: str
+    output_dir: pathlib.PurePath
 
-    def __parse_song_page(self):
+    async def start_download(self):
+        self.status = KhDownloadItemStatus.FETCHING
+
+        parse_page(self.page_url)
+
+    async def stop_download(self):
         pass
 
-    def __parse_album_page(self):
-        pass
-
-    def set_page_url(self, url):
-        # TODO url verification
-        self.__page_url = url
-
-    def start_download(self):
-        self.status = "starting"
-        if(is_song_page(self.__page_url)):
-            pass
-        elif(is_album_page(self.__page_url)):
-            pass
-
-    def stop_download(self):
-
-        pass
-
+@dataclass
 class DownloadManager:
     def __init__(self):
-        self.dlitem_list = []
+        self.__dlitems_list: list[DownloadItem]
 
-    def add_url(self, url):
-        text = load_page_text(url)
-        dlitem = DownloadItem()
-        dlitem.set_page_url(url)
-        self.dlitem_list.append(dlitem)
+    def add_url(self, url: str):
+        #text = get_page_text(url)
+        dlitem = DownloadItem(
+            status=KhDownloadItemStatus.PAUSED,
+            page_url=url,
+            # TODO proper output dir handling
+            output_dir = pathlib.PurePath("./")
+            )
+        self.__dlitems_list.append(dlitem)
             
 
-    def download_files(self, url):
+    def download_files(self):
         pass
 
+
+    
 
 parser = argparse.ArgumentParser(
         prog='khinsider-dl',
         description='downloads khinsider files',
         )
-
-#parser.add_argument('url', help='The URL to khinsider song or album')
-#parser.add_argument('-o', '--outputdir', help='Where you want to store the downloaded music', default='.')
-
-# TODO issue with format:
-# stuff like: https://downloads.khinsider.com/game-soundtracks/album/off-macos-windows-gamerip-2008
-# has mp3 & ogg... but mp3 is the most common for all songs. sometimes there is flac.
-# FOR NOW... let's just comment out format option
-#parser.add_argument('-f', '--format', help='formats: mp3, all. \'all\' downloads all avaliable formats', choices=['mp3', 'all'], default='mp3')
 
 args = parser.parse_args()
 

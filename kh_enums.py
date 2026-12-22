@@ -1,8 +1,9 @@
 from enum import Enum
 
-class DownloadItemStatus(Enum):
+class KhDownloadItemStatus(Enum):
     NONE = 0
     FINISHED = 1
     PAUSED = 2
     ERROR = 3
-    COOLDOWN = 4
+    FETCHING = 4
+    DOWNLOADING = 5
