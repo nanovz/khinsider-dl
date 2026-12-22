@@ -8,10 +8,18 @@ from dataclasses import dataclass
 import asyncio
 from collections.abc import Iterable
 import requests
-
 from kh_enums import *
 
 VERSION = 0.2
+
+parser = argparse.ArgumentParser(
+        prog='khinsider-dl',
+        description='downloads khinsider files',
+        )
+
+args = parser.parse_args()
+
+
 
 def get_page_text(url: str):
     scraper = cloudscraper.create_scraper()
@@ -136,12 +144,19 @@ class DownloadItem:
                 if(result is not None):
                     for n in result:
                         for i,v in n.download_links.items():
+                            # TODO
+                            # Check which formats there are avaliable and what the user preference is
+                            # If the user's preferred format is not there, warn and give the next best format?
+
                             if(v != ''):
                                 r = requests.get(v)
                                 assert((r.status_code == 200))
-                                data = r.content
-                                print("AUDIO:", data)
-                                NotImplementedError("Downloading the links not included")
+                                # Source - https://stackoverflow.com/a/74423751
+                                # Posted by J_H, modified by community. See post 'Timeline' for change history
+                                # Retrieved 2026-12-22, License - CC BY-SA 4.0
+                                with open("music."+i, "wb") as fout:
+                                    fout.write(r.content)
+                                
 
 
     async def stop_download(self):
@@ -173,16 +188,6 @@ class DownloadManager:
             await i.start_download()
         pass
 
-
-    
-
-parser = argparse.ArgumentParser(
-        prog='khinsider-dl',
-        description='downloads khinsider files',
-        )
-
-args = parser.parse_args()
-
 async def main():
     print(f"KHInsider-dl Version {VERSION}")
 
@@ -192,6 +197,7 @@ async def main():
     test_url = "https://downloads.khinsider.com/game-soundtracks/album/minecraft/1-16.%2520Thirteen.mp3"
     dlman.add_url(test_url)
     await dlman.start_download_all_files()
+    print("!!FINISHED!!")
     breakpoint()
     
     
