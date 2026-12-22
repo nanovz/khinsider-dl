@@ -85,12 +85,23 @@ def get_song_from_song_page(text: str) -> Song | None:
     if(is_song):
         song_format_tags = soup.find_all('p', class_='song-format')
         links = extract_hrefs(song_format_tags)
-        # TODO: build the Song from title + links, then:
+
+        # get title of song from scraping
+        title_tag = soup.find('h2', class_='song-mobile-title')
+        if not isinstance(title_tag, Tag):
+            raise ValueError("No song title found on page")
+        song_title = title_tag.get_text(strip=True)
+
+        # get album
+        metadata = soup.find('span', class_='song-metadata')
+        album_tag = metadata.find('b') if isinstance(metadata, Tag) else None
+        song_album = album_tag.get_text(strip=True) if isinstance(album_tag, Tag) else None
+
         song = Song(
-            title = soup.find('h2', class_='song-mobile-title').text,
+            title = song_title,
             #title = "song name here",
             type = None,
-            album = None, #TODO scraping this is annoying since nothing directly tagged
+            album = song_album, #TODO scraping this is annoying since nothing directly tagged
             platform = None,
             track_number = None,
             developer = None,
@@ -169,7 +180,6 @@ class DownloadItem:
 
 @dataclass
 class DownloadManager:
-    #TODO this should be private?
     __dlitems_list: list[DownloadItem]
 
     def __init__(self):
