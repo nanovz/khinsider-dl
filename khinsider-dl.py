@@ -10,6 +10,7 @@ from collections.abc import Iterable
 import requests
 from kh_enums import *
 from urllib.parse import urljoin
+from tqdm import tqdm
 
 VERSION = 0.2
 
@@ -25,7 +26,7 @@ parser.add_argument("-o", "--output", help="output directory", default="./")
 parser.add_argument("-f", "--format", 
                     help="preferred file format. if the preferred file format isn't found then the next best will be downloaded (flac->mp3->ogg)",
                     default="mp3",
-                    choices=["mp3", "flac", "ogg"])
+                    choices=["mp3", "flac", "ogg", "all"])
 
 
 args = parser.parse_args()
@@ -167,7 +168,7 @@ def parse_page(text: str) -> list[Song] | None:
                 song_page_text = get_page_text(i)
                 if (song_page_text is not None):
                     song_list.append(get_song_from_song_page(song_page_text))
-                    print("!!SL!!", song_list)
+                    
             return song_list
 
 
@@ -195,10 +196,26 @@ class DownloadItem:
                         if fmt is None:
                             print(f"No downloadable format found for {songs.title}")
                             continue
-                        r = requests.get(songs.download_links[fmt])
+                        r = requests.get(songs.download_links[fmt], stream=True)
                         assert(r.status_code == 200)
-                        with open(songs.title + "." + fmt, "wb") as fout:
-                            fout.write(r.content)
+
+                        # Source - https://stackoverflow.com/a/37573701
+                        # Posted by leovp, modified by community. See post 'Timeline' for change history
+                        # Retrieved 2026-12-22, License - CC BY-SA 4.0
+                        # Streaming, so we can iterate over the response.
+                        # Sizes in bytes.
+                        total_size = int(r.headers.get("content-length", 0))
+                        block_size = 1024
+
+                        with tqdm(total=total_size, unit="B", unit_scale=True) as progress_bar:
+                            with open(songs.title + "." + fmt, "wb") as file:
+                                for data in r.iter_content(block_size):
+                                    progress_bar.desc = songs.title + "." + fmt
+                                    progress_bar.update(len(data))
+                                    file.write(data)
+
+                        if total_size != 0 and progress_bar.n != total_size:
+                            raise RuntimeError("Could not download file")
                                 
 
 
@@ -232,15 +249,11 @@ class DownloadManager:
 
 async def main():
     print(f"KHInsider-dl Version {VERSION}")
-
-    #text = load_page_text("https://downloads.khinsider.com/")
     dlman = DownloadManager()
-    #test_url = "https://downloads.khinsider.com/game-soundtracks/album/minecraft"
-    #test_url = "https://downloads.khinsider.com/game-soundtracks/album/minecraft/1-16.%2520Thirteen.mp3"
     print("Attempting to add url to dlman", args.url)
     dlman.add_url(args.url)
     await dlman.start_download_all_files()
-    print("!!FINISHED!!")
+    print("Finished downloading.")
     #breakpoint()
     
     
