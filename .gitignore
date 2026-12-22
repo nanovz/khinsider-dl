@@ -227,3 +227,7 @@ __marimo__/
 # HTML parsing test dir
 htmltest/
 
+# anti accidental audio files from download testing
+*.mp3
+*.flac
+

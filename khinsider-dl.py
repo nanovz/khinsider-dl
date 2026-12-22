@@ -17,6 +17,11 @@ parser = argparse.ArgumentParser(
         description='downloads khinsider files',
         )
 
+parser.add_argument("-o", "--output", help="output directory", default="./")
+parser.add_argument("-f", "--format", 
+                    help="preferred file format. if the preferred file format isn't found then the next best will be downloaded (flac->mp3->ogg)",
+                    default="mp3")
+
 args = parser.parse_args()
 
 
@@ -82,8 +87,8 @@ def get_song_from_song_page(text: str) -> Song | None:
         links = extract_hrefs(song_format_tags)
         # TODO: build the Song from title + links, then:
         song = Song(
-            #title = soup.find('h2', class_='song-mobile-title').text,
-            title = "song name here",
+            title = soup.find('h2', class_='song-mobile-title').text,
+            #title = "song name here",
             type = None,
             album = None, #TODO scraping this is annoying since nothing directly tagged
             platform = None,
@@ -142,8 +147,8 @@ class DownloadItem:
             if(page_text is not None):
                 result = parse_page(page_text)
                 if(result is not None):
-                    for n in result:
-                        for i,v in n.download_links.items():
+                    for songs in result:
+                        for i,v in songs.download_links.items():
                             # TODO
                             # Check which formats there are avaliable and what the user preference is
                             # If the user's preferred format is not there, warn and give the next best format?
@@ -154,7 +159,7 @@ class DownloadItem:
                                 # Source - https://stackoverflow.com/a/74423751
                                 # Posted by J_H, modified by community. See post 'Timeline' for change history
                                 # Retrieved 2026-12-22, License - CC BY-SA 4.0
-                                with open("music."+i, "wb") as fout:
+                                with open(songs.title+"."+i, "wb") as fout:
                                     fout.write(r.content)
                                 
 
