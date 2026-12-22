@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Iterable
 import requests
 from kh_enums import *
+from urllib.parse import urljoin
 
 VERSION = 0.2
 
@@ -17,10 +18,15 @@ parser = argparse.ArgumentParser(
         description='downloads khinsider files',
         )
 
+
+# TODO add actual url parsing
+parser.add_argument("url", help="Album or song page URL")
 parser.add_argument("-o", "--output", help="output directory", default="./")
 parser.add_argument("-f", "--format", 
                     help="preferred file format. if the preferred file format isn't found then the next best will be downloaded (flac->mp3->ogg)",
-                    default="mp3")
+                    default="mp3",
+                    choices=["mp3", "flac", "ogg"])
+
 
 args = parser.parse_args()
 
@@ -74,52 +80,62 @@ def extract_hrefs(tags: Iterable[Tag]) -> list[str]:
             hrefs.append(href)
     return hrefs
 
-def get_song_from_song_page(text: str) -> Song | None:
+def get_song_from_song_page(text: str) -> Song:
     soup = BeautifulSoup(text, "html.parser")
-    # TODO is there a better way to do this?
-    is_song = bool(soup.find('h2', class_='song-mobile-title'))
     
     # we return a list of songs. this is so we can handle
     # albums and single songs just fine, since a song is 
     # simply a list of len 1.
-    if(is_song):
-        song_format_tags = soup.find_all('p', class_='song-format')
-        links = extract_hrefs(song_format_tags)
+    song_format_tags = soup.find_all('p', class_='song-format')
+    links = extract_hrefs(song_format_tags)
 
-        # get title of song from scraping
-        title_tag = soup.find('h2', class_='song-mobile-title')
-        if not isinstance(title_tag, Tag):
-            raise ValueError("No song title found on page")
-        song_title = title_tag.get_text(strip=True)
+    # get title of song from scraping
+    title_tag = soup.find('h2', class_='song-mobile-title')
+    if not isinstance(title_tag, Tag):
+        raise ValueError("No song title found on page")
+    song_title = title_tag.get_text(strip=True)
 
-        # get album
-        metadata = soup.find('span', class_='song-metadata')
-        album_tag = metadata.find('b') if isinstance(metadata, Tag) else None
-        song_album = album_tag.get_text(strip=True) if isinstance(album_tag, Tag) else None
+    # get album
+    metadata = soup.find('span', class_='song-metadata')
+    album_tag = metadata.find('b') if isinstance(metadata, Tag) else None
+    song_album = album_tag.get_text(strip=True) if isinstance(album_tag, Tag) else None
 
-        song = Song(
-            title = song_title,
-            #title = "song name here",
-            type = None,
-            album = song_album, #TODO scraping this is annoying since nothing directly tagged
-            platform = None,
-            track_number = None,
-            developer = None,
-            year = None
-        )
-        # see what file formats we have links for
-        for i in links:
-            if (".mp3" == pathlib.Path(i).suffix):
-                song.download_links['mp3'] = i
-            if (".ogg" == pathlib.Path(i).suffix):
-                song.download_links['ogg'] = i
-            if (".flac" == pathlib.Path(i).suffix):
-                song.download_links['flac'] = i
-        return song
-    else:
-        #TODO better error type here?
-        RuntimeWarning("get song called for non-song html?")
-        return None
+    song = Song(
+        title = song_title,
+        #title = "song name here",
+        type = None,
+        album = song_album, #TODO scraping this is annoying since nothing directly tagged
+        platform = None,
+        track_number = None,
+        developer = None,
+        year = None
+    )
+    # see what file formats we have links for
+    for i in links:
+        if (".mp3" == pathlib.Path(i).suffix):
+            song.download_links['mp3'] = i
+        if (".ogg" == pathlib.Path(i).suffix):
+            song.download_links['ogg'] = i
+        if (".flac" == pathlib.Path(i).suffix):
+            song.download_links['flac'] = i
+    return song
+
+# returns a list of song page URLs
+BASE_URL = "https://downloads.khinsider.com"
+
+def get_song_pages_from_album_page(text: str, base_url: str = BASE_URL) -> list[str] | None:
+    soup = BeautifulSoup(text, "html.parser")
+    urls: list[str] = []
+    for cell in soup.find_all("td", class_="album-track-title"):
+        link = cell.find("a")
+        if not isinstance(link, Tag):
+            continue
+        href = link.get("href")
+        if isinstance(href, str):
+            urls.append(urljoin(base_url, href))
+    return urls or None
+    
+    
 
 # TODO making this one big function was horrible
 # because albums need to parse pages at some point
@@ -133,12 +149,20 @@ def parse_page(text: str) -> list[Song] | None:
     # simply a list of len 1.
     if(is_song):
         song = get_song_from_song_page(text)
-        # TODO we did a hack where list can have None
-        # which seems weird...
-        if(song is not None):
-            return [song]
+        return [song]
     elif(is_album):
-        raise NotImplemented("Album page parsing is not implemented yet")
+        song_list: list[Song] = []
+        # list of html chunks of song pages
+        song_page_urls = get_song_pages_from_album_page(text)
+        if song_page_urls is not None:
+            for i in song_page_urls:
+                song_page_text = get_page_text(i)
+                if (song_page_text is not None):
+                    song_list.append(get_song_from_song_page(song_page_text))
+                    print("!!SL!!", song_list)
+            return song_list
+
+
     else:
         raise RuntimeError("Was not able to determine if html was a song or album page")
     
@@ -163,7 +187,8 @@ class DownloadItem:
                             # TODO
                             # Check which formats there are avaliable and what the user preference is
                             # If the user's preferred format is not there, warn and give the next best format?
-
+                            #if(args.format == "mp3"):
+                            #   search through dict for format = format arg?
                             if(v != ''):
                                 r = requests.get(v)
                                 assert((r.status_code == 200))
@@ -209,8 +234,9 @@ async def main():
     #text = load_page_text("https://downloads.khinsider.com/")
     dlman = DownloadManager()
     #test_url = "https://downloads.khinsider.com/game-soundtracks/album/minecraft"
-    test_url = "https://downloads.khinsider.com/game-soundtracks/album/minecraft/1-16.%2520Thirteen.mp3"
-    dlman.add_url(test_url)
+    #test_url = "https://downloads.khinsider.com/game-soundtracks/album/minecraft/1-16.%2520Thirteen.mp3"
+    print("Attempting to add url to dlman", args.url)
+    dlman.add_url(args.url)
     await dlman.start_download_all_files()
     print("!!FINISHED!!")
     breakpoint()
