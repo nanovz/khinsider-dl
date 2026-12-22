@@ -1,19 +1,105 @@
 import argparse
 import pathlib
 from urllib.parse import urlparse, unquote
-
 from bs4 import BeautifulSoup
 import requests
+import cloudscraper
+
+from kh_enums import *
 
 VERSION = 0.1
 
-parser = argparse.ArgumentParser(
-		prog='khinsider-dl',
-		description='downloads khinsider files',
-		)
 
-parser.add_argument('url', help='The URL to khinsider song or album')
-parser.add_argument('-o', '--outputdir', help='Where you want to store the downloaded music', default='.')
+
+def load_page_text(url):
+    scraper = cloudscraper.create_scraper()
+    request = scraper.get(url)
+    # TODO this is horrible error checking
+    if(request):
+        return request.text
+    scraper.close()
+    
+
+def is_song_page(text):
+    soup = BeautifulSoup(text, "html.parser")
+    song_format_paragraph = soup.find('p', id='song-format')
+    if song_format_paragraph:
+        return True
+    else:
+        return False
+
+def is_album_page(text):
+    soup = BeautifulSoup(text, "html.parser")
+    songlist_table = soup.find('table', id='songlist')
+    if songlist_table:
+        return True
+    else:
+        return False
+
+
+class Song:
+    def __init__(self, title, type, developer, year, platform, track_number):
+        # song metadata data
+        self.title = title
+        self.type = type # single, soundtrack, etc
+        self.developer = developer
+        self.year = year
+        self.platform = platform # game console
+        self.track_number = track_number
+        self.download_links = {
+            'mp3': None,
+            'ogg': None,
+            'flac': None
+        }
+
+class DownloadItem:
+    def __init__(self):
+        self.status = None
+        self.__page_url = None
+
+    def __parse_song_page(self):
+        pass
+
+    def __parse_album_page(self):
+        pass
+
+    def set_page_url(self, url):
+        # TODO url verification
+        self.__page_url = url
+
+    def start_download(self):
+        self.status = "starting"
+        if(is_song_page(self.__page_url)):
+            pass
+        elif(is_album_page(self.__page_url)):
+            pass
+
+    def stop_download(self):
+
+        pass
+
+class DownloadManager:
+    def __init__(self):
+        self.dlitem_list = []
+
+    def add_url(self, url):
+        text = load_page_text(url)
+        dlitem = DownloadItem()
+        dlitem.set_page_url(url)
+        self.dlitem_list.append(dlitem)
+            
+
+    def download_files(self, url):
+        pass
+
+
+parser = argparse.ArgumentParser(
+        prog='khinsider-dl',
+        description='downloads khinsider files',
+        )
+
+#parser.add_argument('url', help='The URL to khinsider song or album')
+#parser.add_argument('-o', '--outputdir', help='Where you want to store the downloaded music', default='.')
 
 # TODO issue with format:
 # stuff like: https://downloads.khinsider.com/game-soundtracks/album/off-macos-windows-gamerip-2008
@@ -23,75 +109,17 @@ parser.add_argument('-o', '--outputdir', help='Where you want to store the downl
 
 args = parser.parse_args()
 
-headers = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-}
-
-root_site = 'https://downloads.khinsider.com'
-
-def parse_song_page(url):
-	r = requests.get(url, headers=headers)
-	
-
-def download_song_link(url):
-	# since this site does give some random hash in the url
-	# to the direct file link 
-	# we have to directly go to the song page each download.
-
-	r = requests.get(url, headers=headers)
-	# parse the actual audio files.
-	if r.status_code == 200:
-		# Now we scrape the song page for Mp3 or whatever format exists.
-		soup = BeautifulSoup(r.text, 'html.parser')
-		mp3_file = soup.find('audio')
-		mp3_file_link = mp3_file['src']
-		# TODO use pathlib to make the output dir safe & sane
-		#with open('{args.outputdir}{mp3_file_link}') as f:
-		with requests.get(mp3_file_link, stream=True) as mp3_response:
-			mp3_response.raise_for_status()
-			print(f"Downloading: {mp3_file_link}")
-			#with open(f'./output{mp3_file_link.split('/', 1)[1]}', 'wb') as f:
-			parsed_mp3_url = urlparse(mp3_file_link)
-			mp3_url_path = parsed_mp3_url.path
-			mp3_url_path = unquote(mp3_url_path) # fix encoding with spaces
-			mp3_filename = pathlib.Path(mp3_url_path).name
-			output_dir = pathlib.PurePath(args.outputdir).joinpath(mp3_filename)
-			with open(output_dir, 'wb') as f:
-				for chunk in mp3_response.iter_content(chunk_size=8192):
-					f.write(chunk)
-			
-
 def main():
-	r = requests.get(args.url, headers=headers)
-	print(f'HTTP Code: {r.status_code}')
-	soup = BeautifulSoup(r.text, 'html.parser')
+    print(f"KHInsider-dl Version {VERSION}")
 
-	print(f"KHInsider-dl Version {VERSION}")
-	print("Note: Only supports Album Pages & Downloading as MP3 (For now...)")
-
-	page_is_song = False
-	page_is_album = False
-
-	# check if an album page
-	songlist_table = soup.find('table', id='songlist')
-	album_song_links = []
-	if songlist_table:
-		print("Guessing this page is an album page since we found a songlist...")
-		page_is_album = True
-		# now let's parse the album
-		for td in songlist_table.find_all('td', class_='playlistDownloadSong'):
-			a_tag = td.find('a', href=True)
-			if a_tag:
-				album_song_links.append(f'{root_site}{a_tag['href']}')
-		#print(album_song_links)
-		#album_list.append(i.find_all('href'))
-		
-	for link in album_song_links:
-		download_song_link(link)
-	
+    #text = load_page_text("https://downloads.khinsider.com/")
+    dlman = DownloadManager()
+    dlman.add_url("https://downloads.khinsider.com/")
+    
+    
 
 if __name__ == '__main__':
-	main()
+    main()
 
 
 
