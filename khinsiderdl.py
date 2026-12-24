@@ -5,14 +5,11 @@ import pathlib
 from bs4 import BeautifulSoup, Tag
 import cloudscraper
 from dataclasses import dataclass
-import asyncio
 from collections.abc import Iterable
 import requests
 from kh_enums import *
 from urllib.parse import urljoin
 from tqdm import tqdm
-
-VERSION = 0.2
 
 parser = argparse.ArgumentParser(
         prog='khinsider-dl',
@@ -247,20 +244,6 @@ class DownloadManager:
             await i.start_download()
         pass
 
-async def main():
-    print(f"KHInsider-dl Version {VERSION}")
-    dlman = DownloadManager()
-    print("Attempting to add url to dlman", args.url)
-    dlman.add_url(args.url)
-    await dlman.start_download_all_files()
-    print("Finished downloading.")
-    #breakpoint()
-    
-    
-    
-
-if __name__ == '__main__':
-    asyncio.run(main())
 
 
 

@@ -231,3 +231,4 @@ htmltest/
 *.mp3
 *.flac
 
+build/
